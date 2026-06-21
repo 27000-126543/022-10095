@@ -5,9 +5,11 @@ import {
   AlertTriangle,
   Check,
   ChevronRight,
+  Info,
 } from 'lucide-react'
 import { useStore } from '@/store/useStore'
 import StatusBadge from '@/components/StatusBadge'
+import { useEffect, useRef } from 'react'
 
 export default function DoctorConfirm() {
   const {
@@ -20,12 +22,25 @@ export default function DoctorConfirm() {
     addHandoverEvent,
     setActiveTab,
     checklistItems,
+    selectCustomer,
   } = useStore()
+
+  // 若无选中顾客，自动选第一个无确认记录或待放行的顾客，便于立即演示
+  const autoPickedRef = useRef(false)
+  useEffect(() => {
+    if (!selectedCustomerId && !autoPickedRef.current) {
+      autoPickedRef.current = true
+      const pick = customers.find(
+        (c) => !doctorConfirmations.some((d) => d.customerId === c.id)
+      ) || customers.find((c) => c.status !== '暂缓')
+      if (pick) selectCustomer(pick.id)
+    }
+  }, [selectedCustomerId, customers, doctorConfirmations, selectCustomer])
 
   const customer = customers.find((c) => c.id === selectedCustomerId)
   const confirmation = doctorConfirmations.find((dc) => dc.customerId === selectedCustomerId)
   const items = checklistItems.filter((i) => i.customerId === selectedCustomerId)
-  const allChecked = items.every((i) => i.status === '已核对')
+  const allChecked = items.length > 0 && items.every((i) => i.status === '已核对')
 
   if (!customer) {
     return (
@@ -49,6 +64,9 @@ export default function DoctorConfirm() {
     riskConfirmed: false,
     specialConfirmed: false,
     released: false,
+    riskConfirmedAt: undefined as string | undefined,
+    specialConfirmedAt: undefined as string | undefined,
+    releasedAt: undefined as string | undefined,
   }
 
   const canRelease = dc.riskConfirmed && dc.specialConfirmed && !dc.released
@@ -109,6 +127,7 @@ export default function DoctorConfirm() {
 
           <div className="space-y-4">
             <motion.div
+              key={`risk-${dc.riskConfirmed}-${dc.riskConfirmedAt || ''}`}
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.1 }}
@@ -167,6 +186,7 @@ export default function DoctorConfirm() {
             </motion.div>
 
             <motion.div
+              key={`special-${dc.specialConfirmed}-${dc.specialConfirmedAt || ''}`}
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.2 }}
@@ -226,6 +246,7 @@ export default function DoctorConfirm() {
           </div>
 
           <motion.div
+            key={`release-${dc.released}-${dc.releasedAt || ''}`}
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.3 }}
@@ -246,17 +267,27 @@ export default function DoctorConfirm() {
                 </button>
               </div>
             ) : (
-              <button
-                onClick={handleRelease}
-                disabled={!canRelease}
-                className={`w-full py-4 rounded-xl text-sm font-semibold transition-all ${
-                  canRelease
-                    ? 'bg-emerald-500 text-white hover:bg-emerald-600 shadow-lg shadow-emerald-200'
-                    : 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                }`}
-              >
-                {canRelease ? '确认放行，进入操作间' : '请先完成以上确认项'}
-              </button>
+              <>
+                {canRelease ? (
+                  <div className="mb-3 bg-sky-50 border border-sky-100 rounded-lg px-3 py-2 flex items-center gap-2">
+                    <Info size={13} className="text-sky-500" />
+                    <span className="text-[11px] text-sky-700">
+                      两项确认均已完成，点击下方按钮放行，放行后将在交接记录中可查
+                    </span>
+                  </div>
+                ) : null}
+                <button
+                  onClick={handleRelease}
+                  disabled={!canRelease}
+                  className={`w-full py-4 rounded-xl text-sm font-semibold transition-all ${
+                    canRelease
+                      ? 'bg-emerald-500 text-white hover:bg-emerald-600 shadow-lg shadow-emerald-200'
+                      : 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                  }`}
+                >
+                  {canRelease ? '确认放行，进入操作间' : '请先完成以上确认项'}
+                </button>
+              </>
             )}
           </motion.div>
         </div>

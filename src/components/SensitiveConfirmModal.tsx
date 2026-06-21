@@ -1,31 +1,59 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { ShieldAlert, X, Check } from 'lucide-react'
 import { useStore } from '@/store/useStore'
 
 export default function SensitiveConfirmModal() {
-  const { sensitiveModalOpen, closeSensitiveModal, selectedCustomerId, customers, confirmSensitive, addHandoverEvent } = useStore()
+  const { sensitiveModalOpen, closeSensitiveModal, selectedCustomerId, customers, confirmSensitive, addHandoverEvent, completePreopExplanation } = useStore()
   const customer = customers.find((c) => c.id === selectedCustomerId)
   const details = customer?.sensitiveDetails
 
-  const [side, setSide] = useState(details?.side ?? '')
-  const [dosage, setDosage] = useState(details?.dosage ?? '')
-  const [brand, setBrand] = useState(details?.brand ?? '')
-  const [batchNumber, setBatchNumber] = useState(details?.batchNumber ?? '')
+  const [side, setSide] = useState<string>('')
+  const [dosage, setDosage] = useState('')
+  const [brand, setBrand] = useState('')
+  const [batchNumber, setBatchNumber] = useState('')
   const [confirmed, setConfirmed] = useState(false)
 
+  // 每次打开弹窗时同步最新值
+  useEffect(() => {
+    if (sensitiveModalOpen && customer) {
+      setSide(details?.side ?? '')
+      setDosage(details?.dosage ?? '')
+      setBrand(details?.brand ?? '')
+      setBatchNumber(details?.batchNumber ?? '')
+      setConfirmed(false)
+    }
+  }, [sensitiveModalOpen, customer, details])
+
+  const allFilled = !!side && !!dosage.trim() && !!brand.trim() && !!batchNumber.trim()
+  const canSubmit = confirmed && allFilled
+
   const handleConfirm = () => {
-    if (!selectedCustomerId || !confirmed) return
+    if (!selectedCustomerId || !canSubmit) return
     confirmSensitive(selectedCustomerId, { side, dosage, brand, batchNumber })
-    addHandoverEvent(selectedCustomerId, '确认', '护士小刘', '护士', `敏感项目再确认：部位${side}，剂量${dosage}，品牌${brand}，批号${batchNumber}`)
+    addHandoverEvent(
+      selectedCustomerId,
+      '确认',
+      '护士小刘',
+      '护士',
+      `敏感项目再确认：部位${side}，剂量${dosage}，品牌${brand}，批号${batchNumber}`
+    )
+    completePreopExplanation(
+      selectedCustomerId,
+      '护士小刘',
+      `术前说明完成：向顾客确认敏感项目信息（侧别${side}、剂量${dosage}、品牌${brand}、批号${batchNumber}）及术后注意事项`
+    )
     closeSensitiveModal()
-    setConfirmed(false)
   }
 
   const handleClose = () => {
     closeSensitiveModal()
-    setConfirmed(false)
   }
+
+  const fieldError = (val: string, label: string) =>
+    confirmed && !val.trim() ? (
+      <p className="text-[10px] text-red-500 mt-1">请填写{label}</p>
+    ) : null
 
   return (
     <AnimatePresence>
@@ -61,12 +89,19 @@ export default function SensitiveConfirmModal() {
             </div>
 
             <div className="bg-purple-50 rounded-lg p-3.5 mb-5">
-              <p className="text-xs text-purple-700 font-medium">此项目为敏感项目，请再次确认以下信息</p>
+              <p className="text-xs text-purple-700 font-medium">
+                此项目为敏感项目，请完整填写以下信息并再次确认
+              </p>
+              {confirmed && !allFilled && (
+                <p className="text-[11px] text-red-500 mt-1">请将所有项目填写完整后方可提交</p>
+              )}
             </div>
 
             <div className="space-y-4 mb-5">
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1.5">操作侧</label>
+                <label className="block text-xs font-medium text-slate-600 mb-1.5">
+                  操作侧 <span className="text-red-400">*</span>
+                </label>
                 <div className="flex gap-2">
                   {(['左', '右', '双侧'] as const).map((s) => (
                     <button
@@ -74,7 +109,7 @@ export default function SensitiveConfirmModal() {
                       onClick={() => setSide(s)}
                       className={`flex-1 py-2 rounded-lg text-sm font-medium border transition-all ${
                         side === s
-                          ? 'bg-sky-50 border-sky-300 text-sky-600'
+                          ? 'bg-sky-50 border-sky-300 text-sky-600 shadow-sm'
                           : 'bg-white border-slate-200 text-slate-500 hover:border-slate-300'
                       }`}
                     >
@@ -82,52 +117,70 @@ export default function SensitiveConfirmModal() {
                     </button>
                   ))}
                 </div>
+                {confirmed && !side && (
+                  <p className="text-[10px] text-red-500 mt-1">请选择操作侧</p>
+                )}
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1.5">剂量</label>
+                <label className="block text-xs font-medium text-slate-600 mb-1.5">
+                  剂量 <span className="text-red-400">*</span>
+                </label>
                 <input
                   type="text"
                   value={dosage}
                   onChange={(e) => setDosage(e.target.value)}
                   placeholder="例：1.0ml / 100U"
-                  className="w-full px-3 py-2.5 rounded-lg border border-slate-200 text-sm text-slate-700 placeholder:text-slate-300 focus:outline-none focus:ring-2 focus:ring-sky-300 focus:border-sky-300 transition-all"
+                  className={`w-full px-3 py-2.5 rounded-lg border text-sm text-slate-700 placeholder:text-slate-300 focus:outline-none focus:ring-2 focus:ring-sky-300 focus:border-sky-300 transition-all ${
+                    confirmed && !dosage.trim() ? 'border-red-300' : 'border-slate-200'
+                  }`}
                 />
+                {fieldError(dosage, '剂量')}
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1.5">材料品牌</label>
+                <label className="block text-xs font-medium text-slate-600 mb-1.5">
+                  材料品牌 <span className="text-red-400">*</span>
+                </label>
                 <input
                   type="text"
                   value={brand}
                   onChange={(e) => setBrand(e.target.value)}
                   placeholder="例：乔雅登 / 保妥适"
-                  className="w-full px-3 py-2.5 rounded-lg border border-slate-200 text-sm text-slate-700 placeholder:text-slate-300 focus:outline-none focus:ring-2 focus:ring-sky-300 focus:border-sky-300 transition-all"
+                  className={`w-full px-3 py-2.5 rounded-lg border text-sm text-slate-700 placeholder:text-slate-300 focus:outline-none focus:ring-2 focus:ring-sky-300 focus:border-sky-300 transition-all ${
+                    confirmed && !brand.trim() ? 'border-red-300' : 'border-slate-200'
+                  }`}
                 />
+                {fieldError(brand, '材料品牌')}
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1.5">批号</label>
+                <label className="block text-xs font-medium text-slate-600 mb-1.5">
+                  批号 <span className="text-red-400">*</span>
+                </label>
                 <input
                   type="text"
                   value={batchNumber}
                   onChange={(e) => setBatchNumber(e.target.value)}
                   placeholder="例：JVD-2025-A0372"
-                  className="w-full px-3 py-2.5 rounded-lg border border-slate-200 text-sm text-slate-700 placeholder:text-slate-300 focus:outline-none focus:ring-2 focus:ring-sky-300 focus:border-sky-300 transition-all"
+                  className={`w-full px-3 py-2.5 rounded-lg border text-sm text-slate-700 placeholder:text-slate-300 focus:outline-none focus:ring-2 focus:ring-sky-300 focus:border-sky-300 transition-all ${
+                    confirmed && !batchNumber.trim() ? 'border-red-300' : 'border-slate-200'
+                  }`}
                 />
+                {fieldError(batchNumber, '批号')}
               </div>
             </div>
 
-            <label className="flex items-center gap-2 mb-5 cursor-pointer">
+            <label className="flex items-center gap-2 mb-5 cursor-pointer select-none">
               <button
                 onClick={() => setConfirmed(!confirmed)}
-                className={`w-4.5 h-4.5 rounded border-2 flex items-center justify-center transition-all ${
+                className={`w-[18px] h-[18px] rounded border-2 flex items-center justify-center transition-all shrink-0 ${
                   confirmed ? 'bg-sky-500 border-sky-500' : 'bg-white border-slate-300'
                 }`}
               >
                 {confirmed && <Check size={11} className="text-white" />}
               </button>
-              <span className="text-xs text-slate-600">我已核实以上信息准确无误</span>
+              <span className="text-xs text-slate-600">我已核实以上信息准确无误（4项全部填完才能提交）</span>
             </label>
 
             <div className="flex gap-3">
@@ -139,7 +192,7 @@ export default function SensitiveConfirmModal() {
               </button>
               <button
                 onClick={handleConfirm}
-                disabled={!confirmed || !dosage || !brand || !batchNumber}
+                disabled={!canSubmit}
                 className="flex-1 py-2.5 rounded-lg bg-purple-500 text-white text-sm font-medium hover:bg-purple-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 确认提交

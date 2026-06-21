@@ -53,7 +53,29 @@ interface AppState {
   openOralNotePanel: () => void
   closeOralNotePanel: () => void
   updateCustomerStatus: (id: string, status: CustomerStatus) => void
+  completePreopExplanation: (customerId: string, operatorName: string, detail: string) => void
 }
+
+const upsertDoctorConfirm = (state: { doctorConfirmations: DoctorConfirmation[] }, customerId: string, patch: Partial<DoctorConfirmation>): DoctorConfirmation[] => {
+  const existing = state.doctorConfirmations.find((d) => d.customerId === customerId)
+  if (existing) {
+    return state.doctorConfirmations.map((d) =>
+      d.customerId === customerId ? { ...d, ...patch } : d
+    )
+  }
+  return [
+    ...state.doctorConfirmations,
+    {
+      customerId,
+      riskConfirmed: false,
+      specialConfirmed: false,
+      released: false,
+      ...patch,
+    },
+  ]
+}
+
+const now = () => new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
 
 export const useStore = create<AppState>((set, get) => ({
   customers: mockCustomers,
@@ -79,7 +101,7 @@ export const useStore = create<AppState>((set, get) => ({
     set((state) => ({
       checklistItems: state.checklistItems.map((item) =>
         item.id === id
-          ? { ...item, status: '已核对' as const, checkedAt: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }), checkedBy }
+          ? { ...item, status: '已核对' as const, checkedAt: now(), checkedBy }
           : item
       ),
     })),
@@ -116,46 +138,55 @@ export const useStore = create<AppState>((set, get) => ({
       ),
     })),
 
-  addOralNote: (customerId, content, recordedBy) =>
+  addOralNote: (customerId, content, recordedBy) => {
+    const time = now()
     set((state) => ({
       oralNotes: [
         ...state.oralNotes,
+        { id: `ON${Date.now()}`, customerId, content, recordedBy, recordedAt: time },
+      ],
+      handoverEvents: [
+        ...state.handoverEvents,
         {
-          id: `ON${Date.now()}`,
+          id: `HE${Date.now()}`,
           customerId,
-          content,
-          recordedBy,
-          recordedAt: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }),
+          type: '解释',
+          operatorName: recordedBy,
+          operatorRole: '护士',
+          timestamp: time,
+          detail: `口头补充说明：${content}`,
         },
       ],
-    })),
+    }))
+  },
 
-  confirmRisk: (customerId) =>
+  confirmRisk: (customerId) => {
+    const time = now()
     set((state) => ({
-      doctorConfirmations: state.doctorConfirmations.map((dc) =>
-        dc.customerId === customerId
-          ? { ...dc, riskConfirmed: true, riskConfirmedAt: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) }
-          : dc
-      ),
-    })),
+      doctorConfirmations: upsertDoctorConfirm(state, customerId, {
+        riskConfirmed: true,
+        riskConfirmedAt: time,
+      }),
+    }))
+  },
 
-  confirmSpecial: (customerId) =>
+  confirmSpecial: (customerId) => {
+    const time = now()
     set((state) => ({
-      doctorConfirmations: state.doctorConfirmations.map((dc) =>
-        dc.customerId === customerId
-          ? { ...dc, specialConfirmed: true, specialConfirmedAt: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) }
-          : dc
-      ),
-    })),
+      doctorConfirmations: upsertDoctorConfirm(state, customerId, {
+        specialConfirmed: true,
+        specialConfirmedAt: time,
+      }),
+    }))
+  },
 
   releasePatient: (customerId) => {
-    const now = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+    const time = now()
     set((state) => ({
-      doctorConfirmations: state.doctorConfirmations.map((dc) =>
-        dc.customerId === customerId
-          ? { ...dc, released: true, releasedAt: now }
-          : dc
-      ),
+      doctorConfirmations: upsertDoctorConfirm(state, customerId, {
+        released: true,
+        releasedAt: time,
+      }),
       customers: state.customers.map((c) =>
         c.id === customerId ? { ...c, status: '已签' as const } : c
       ),
@@ -168,12 +199,12 @@ export const useStore = create<AppState>((set, get) => ({
       handoverEvents: [
         ...state.handoverEvents,
         {
-          id: `HE${Date.now()}`,
+          id: `HE${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           customerId,
           type,
           operatorName,
           operatorRole,
-          timestamp: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }),
+          timestamp: now(),
           detail,
         },
       ],
@@ -191,4 +222,22 @@ export const useStore = create<AppState>((set, get) => ({
     set((state) => ({
       customers: state.customers.map((c) => (c.id === id ? { ...c, status } : c)),
     })),
+
+  completePreopExplanation: (customerId, operatorName, detail) => {
+    const time = now()
+    set((state) => ({
+      handoverEvents: [
+        ...state.handoverEvents,
+        {
+          id: `HE${Date.now()}-E`,
+          customerId,
+          type: '解释',
+          operatorName,
+          operatorRole: '护士',
+          timestamp: time,
+          detail,
+        },
+      ],
+    }))
+  },
 }))

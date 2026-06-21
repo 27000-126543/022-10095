@@ -1,26 +1,63 @@
-import { useState } from 'react'
-import { ArrowRightLeft, Search, Printer } from 'lucide-react'
+import { useState, useEffect, useRef } from 'react'
+import { ArrowRightLeft, Search, Printer, UserCheck } from 'lucide-react'
 import { useStore } from '@/store/useStore'
 import Timeline from '@/components/Timeline'
 import StatusBadge from '@/components/StatusBadge'
+import type { Customer, HandoverEvent } from '@/types'
 
 export default function Handover() {
-  const { selectedCustomerId, customers, handoverEvents, oralNotes, setActiveTab } = useStore()
+  const { selectedCustomerId, customers, handoverEvents, oralNotes, setActiveTab, selectCustomer, doctorConfirmations } = useStore()
   const [searchTerm, setSearchTerm] = useState('')
+
+  // 进入页面时若无选中，自动选最后放行或最近有事件的顾客
+  const pickedRef = useRef(false)
+  useEffect(() => {
+    if (pickedRef.current) return
+    if (selectedCustomerId) {
+      pickedRef.current = true
+      return
+    }
+    const getEventsOf = (id: string) => handoverEvents.filter((e) => e.customerId === id)
+    const hasReleased = (id: string) =>
+      doctorConfirmations.some((d) => d.customerId === id && d.released)
+    // 排序：已放行/有事件优先
+    const sorted = [...customers].sort((a, b) => {
+      const aScore = (hasReleased(a.id) ? 2 : 0) + (getEventsOf(a.id).length > 0 ? 1 : 0)
+      const bScore = (hasReleased(b.id) ? 2 : 0) + (getEventsOf(b.id).length > 0 ? 1 : 0)
+      if (bScore !== aScore) return bScore - aScore
+      return a.appointmentTime.localeCompare(b.appointmentTime)
+    })
+    const pick = sorted.find((c) => hasReleased(c.id) || getEventsOf(c.id).length > 0) || sorted[0]
+    if (pick) {
+      selectCustomer(pick.id)
+      pickedRef.current = true
+    }
+  }, [selectedCustomerId, customers, handoverEvents, doctorConfirmations, selectCustomer])
 
   const customer = customers.find((c) => c.id === selectedCustomerId)
   const events = handoverEvents
     .filter((e) => e.customerId === selectedCustomerId)
     .sort((a, b) => a.timestamp.localeCompare(b.timestamp))
   const notes = oralNotes.filter((n) => n.customerId === selectedCustomerId)
+  const hasReleased = doctorConfirmations.some((d) => d.customerId === selectedCustomerId && d.released)
 
-  const allCustomers = customers.filter(
-    (c) =>
-      handoverEvents.some((e) => e.customerId === c.id) &&
-      (!searchTerm || c.name.includes(searchTerm) || c.projectName.includes(searchTerm))
-  )
+  const hasAnyTrack = (c: Customer) => {
+    const evs: HandoverEvent[] = handoverEvents.filter((e) => e.customerId === c.id)
+    const released = doctorConfirmations.some((d) => d.customerId === c.id && d.released)
+    return evs.length > 0 || released
+  }
 
-  const isReleased = events.some((e) => e.type === '放行')
+  const allCustomers = customers
+    .filter((c) => hasAnyTrack(c))
+    .filter((c) => !searchTerm || c.name.includes(searchTerm) || c.projectName.includes(searchTerm))
+    .sort((a, b) => {
+      const aR = doctorConfirmations.some((d) => d.customerId === a.id && d.released) ? 1 : 0
+      const bR = doctorConfirmations.some((d) => d.customerId === b.id && d.released) ? 1 : 0
+      if (aR !== bR) return bR - aR
+      return a.appointmentTime.localeCompare(b.appointmentTime)
+    })
+
+  const isReleased = hasReleased || events.some((e) => e.type === '放行')
 
   return (
     <div className="h-full flex">
@@ -42,19 +79,19 @@ export default function Handover() {
         <div className="flex-1 overflow-y-auto">
           {allCustomers.length === 0 ? (
             <div className="text-center py-8 px-4">
-              <ArrowRightLeft size={28} className="text-slate-200 mx-auto mb-2" />
+              <UserCheck size={28} className="text-slate-200 mx-auto mb-2" />
               <p className="text-xs text-slate-400">暂无交接记录</p>
+              <p className="text-[10px] text-slate-300 mt-1">完成核对并放行后将自动生成</p>
             </div>
           ) : (
             <div className="p-2 space-y-1">
               {allCustomers.map((c) => {
-                const cEvents = handoverEvents.filter((e) => e.customerId === c.id)
-                const cReleased = cEvents.some((e) => e.type === '放行')
+                const cReleased = doctorConfirmations.some((d) => d.customerId === c.id && d.released)
                 const isSelected = c.id === selectedCustomerId
                 return (
                   <button
                     key={c.id}
-                    onClick={() => useStore.getState().selectCustomer(c.id)}
+                    onClick={() => selectCustomer(c.id)}
                     className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left transition-all ${
                       isSelected ? 'bg-sky-50 border border-sky-200' : 'hover:bg-slate-50 border border-transparent'
                     }`}
@@ -149,6 +186,17 @@ export default function Handover() {
                   <p className="text-xs text-emerald-600">
                     顾客 {customer.name} 已完成全部术前核对和医生确认流程
                   </p>
+                </div>
+              )}
+
+              {!isReleased && events.length === 0 && (
+                <div className="mt-6 text-center">
+                  <button
+                    onClick={() => setActiveTab('checklist')}
+                    className="text-xs text-sky-500 font-medium hover:text-sky-600"
+                  >
+                    前往签署核对开始流程 →
+                  </button>
                 </div>
               )}
             </div>

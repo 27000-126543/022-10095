@@ -33,10 +33,12 @@ export default function Checklist() {
     openOralNotePanel,
     oralNotes,
     addHandoverEvent,
+    completePreopExplanation,
     setActiveTab,
   } = useStore()
 
   const [expandedId, setExpandedId] = useState<string | null>(null)
+  const [explained, setExplained] = useState(false)
 
   const customer = customers.find((c) => c.id === selectedCustomerId)
   const items = checklistItems.filter((i) => i.customerId === selectedCustomerId)
@@ -71,10 +73,20 @@ export default function Checklist() {
   }
 
   const handleAllComplete = () => {
+    // 首次完成全部核对时写入术前说明（解释环节）
+    if (allChecked && !explained) {
+      const riskText = customer.riskAlerts.length > 0 ? `、风险提示（${customer.riskAlerts.join('；')}）` : ''
+      const spText = customer.specialConditions.length > 0 ? `、特殊情况（${customer.specialConditions.join('；')}）` : ''
+      completePreopExplanation(
+        customer.id,
+        '护士小刘',
+        `护士完成术前说明：已向顾客讲解知情同意书内容${riskText}${spText}、术后注意事项，顾客已理解并签字`
+      )
+      setExplained(true)
+    }
     if (allChecked && customer.isSensitive) {
       openSensitiveModal()
-    }
-    if (allChecked) {
+    } else if (allChecked) {
       setActiveTab('doctor-confirm')
     }
   }
